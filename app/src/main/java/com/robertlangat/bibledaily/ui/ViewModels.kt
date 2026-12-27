@@ -3,6 +3,7 @@ package com.robertlangat.bibledaily.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.robertlangat.bibledaily.AppContainer
+import com.robertlangat.bibledaily.analytics.Analytics
 import com.robertlangat.bibledaily.data.AppSettings
 import com.robertlangat.bibledaily.data.Books
 import com.robertlangat.bibledaily.data.ReadingPosition
@@ -46,6 +47,7 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
 
     fun setReminder(enabled: Boolean, hour: Int, minute: Int) = viewModelScope.launch {
         c.settings.setReminder(enabled, hour, minute)
+        if (enabled) Analytics.reminderTurnedOn()
         if (enabled) ReminderScheduler.schedule(c.appContext, hour, minute) else ReminderScheduler.cancel(c.appContext)
     }
 
@@ -127,6 +129,9 @@ class ReaderViewModel(private val c: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.Eagerly, ReaderState())
 
     fun open(book: Int, chapter: Int, verse: Int? = null) {
+        if (location.value != book to chapter) {
+            Books.byNumberOrNull(book)?.let { Analytics.chapterOpened("${it.name} $chapter") }
+        }
         location.value = book to chapter
         _scrollRequest.value = ScrollRequest(book, chapter, verse ?: 1)
         savePosition(book, chapter, verse ?: 1)
@@ -150,9 +155,19 @@ class ReaderViewModel(private val c: AppContainer) : ViewModel() {
         c.settings.savePosition(ReadingPosition(book, chapter, verse))
     }
 
-    fun toggleBookmark(verse: Int) = mark(verse) { it.copy(bookmarked = !it.bookmarked) }
-    fun setHighlight(verse: Int, color: Int) = mark(verse) { it.copy(highlight = color) }
-    fun setNote(verse: Int, note: String?) = mark(verse) { it.copy(note = note?.trim()?.takeIf { n -> n.isNotEmpty() }) }
+    fun toggleBookmark(verse: Int) = mark(verse) {
+        if (!it.bookmarked) Analytics.verseBookmarked()
+        it.copy(bookmarked = !it.bookmarked)
+    }
+    fun setHighlight(verse: Int, color: Int) = mark(verse) {
+        if (color != 0) Analytics.verseHighlighted()
+        it.copy(highlight = color)
+    }
+    fun setNote(verse: Int, note: String?) = mark(verse) {
+        val text = note?.trim()?.takeIf { n -> n.isNotEmpty() }
+        if (text != null) Analytics.noteSaved()
+        it.copy(note = text)
+    }
 
     private fun mark(verse: Int, transform: (VerseMark) -> VerseMark) {
         val loc = location.value ?: return
@@ -184,7 +199,10 @@ class SearchViewModel(private val c: AppContainer) : ViewModel() {
                         c.bible.search(translation, q)
                     }
                 }
-                .collect { results -> _state.value = _state.value.copy(searching = false, results = results) }
+                .collect { results ->
+                    _state.value = _state.value.copy(searching = false, results = results)
+                    if (results != null) Analytics.searched(found = results.reference != null || results.verses.isNotEmpty())
+                }
         }
     }
 

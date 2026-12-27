@@ -15,8 +15,8 @@ android {
         applicationId = "com.robertlangat.bibledaily"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // AdMob: real IDs from the Bible Daily AdMob account (publisher 8306955081407788), used by
@@ -26,6 +26,13 @@ android {
         buildConfigField("String", "ADMOB_APP_OPEN_ID", "\"\"")
         buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-8306955081407788/5623895132\"")
         buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"ca-app-pub-8306955081407788/2304788532\"")
+
+        // Meta (Facebook) App Events for install ads. Both values are public by design: they ship
+        // inside every app. The App Secret must never be put in the app or this repository.
+        val fbAppId = providers.gradleProperty("facebookAppId").getOrElse("")
+        val fbClientToken = providers.gradleProperty("facebookClientToken").getOrElse("")
+        resValue("string", "facebook_app_id", fbAppId)
+        resValue("string", "facebook_client_token", fbClientToken)
     }
 
     signingConfigs {
@@ -99,6 +106,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.play.services.ads)
     implementation(libs.google.ump)
+    implementation(libs.facebook.core)
     implementation(libs.androidx.lifecycle.process)
 
     testImplementation(libs.junit)

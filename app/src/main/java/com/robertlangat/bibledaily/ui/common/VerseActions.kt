@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.robertlangat.bibledaily.ads.AdsController
+import com.robertlangat.bibledaily.analytics.Analytics
 import com.robertlangat.bibledaily.data.db.VerseMark
 import com.robertlangat.bibledaily.data.db.hasNote
 import com.robertlangat.bibledaily.ui.theme.HighlightColors
@@ -68,6 +69,7 @@ fun shareVerse(context: Context, text: String, reference: String) {
         putExtra(Intent.EXTRA_SUBJECT, reference)
     }
     AdsController.suppressNextAppOpenAd()
+    Analytics.verseShared()
     context.startActivity(Intent.createChooser(send, "Share $reference"))
 }
 

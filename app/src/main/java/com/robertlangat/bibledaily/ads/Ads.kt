@@ -42,6 +42,7 @@ import com.google.android.ump.ConsentInformation
 import com.google.android.ump.ConsentRequestParameters
 import com.google.android.ump.UserMessagingPlatform
 import com.robertlangat.bibledaily.BuildConfig
+import com.robertlangat.bibledaily.analytics.Analytics
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -137,6 +138,8 @@ object AdsController : Application.ActivityLifecycleCallbacks, DefaultLifecycleO
         app.registerActivityLifecycleCallbacks(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
         _ready.value = true
+        // Meta App Events follow the same consent decision as ads.
+        Analytics.enable(application)
         // The SDK recommends initializing off the main thread.
         CoroutineScope(Dispatchers.IO).launch {
             MobileAds.initialize(app) {

@@ -27,13 +27,15 @@ jobs:
         run: ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest testDebugUnitTest bundleRelease assembleRelease
       - name: Prepare unsigned store builds (zipaligned APK + AAB)
         run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           mkdir -p release-build
-          $BT/zipalign -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk release-build/BibleDaily-1.0.0-unsigned.apk
-          $BT/zipalign -c -p 4 release-build/BibleDaily-1.0.0-unsigned.apk
-          cp app/build/outputs/bundle/release/app-release.aab release-build/BibleDaily-1.0.0-unsigned.aab
-          $BT/aapt2 dump badging release-build/BibleDaily-1.0.0-unsigned.apk | grep -E "package:|SdkVersion|uses-permission"
-          $BT/aapt2 dump xmltree --file AndroidManifest.xml release-build/BibleDaily-1.0.0-unsigned.apk | grep -A1 "APPLICATION_ID" | tail -1
+          $BT/zipalign -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk release-build/BibleDaily-${VERSION}-unsigned.apk
+          $BT/zipalign -c -p 4 release-build/BibleDaily-${VERSION}-unsigned.apk
+          cp app/build/outputs/bundle/release/app-release.aab release-build/BibleDaily-${VERSION}-unsigned.aab
+          $BT/aapt2 dump badging release-build/BibleDaily-${VERSION}-unsigned.apk | grep -E "package:|SdkVersion|uses-permission"
+          $BT/aapt2 dump xmltree --file AndroidManifest.xml release-build/BibleDaily-${VERSION}-unsigned.apk | grep -A1 "APPLICATION_ID" | tail -1
           ls -la release-build
       - name: Publish unsigned store builds to the release-build branch
         if: github.ref == 'refs/heads/main'
@@ -46,6 +48,50 @@ jobs:
           echo "Unsigned store builds for ${GITHUB_SHA}. Sign them with the private upload key (see README)." > README.md
           git add -A && git commit -qm "Unsigned store builds for ${GITHUB_SHA}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" release-build
+      - name: Sign store builds with the upload key (only when the key is in repository secrets)
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -e
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASS" ]; then
+            echo "::notice::Upload key secrets not set; store builds stay unsigned."
+            exit 0
+          fi
+          grep -q '^facebookClientToken=..*' gradle.properties || echo "::warning::facebookClientToken is empty: Meta App Events are off in this build."
+          echo "$KEYSTORE_B64" | base64 -d > /tmp/upload.keystore
+          KEY_PASS=${KEY_PASS:-$STORE_PASS}
+          if [ -z "$KEY_ALIAS" ]; then
+            KEY_ALIAS=$(keytool -list -keystore /tmp/upload.keystore -storepass "$STORE_PASS" | grep -i PrivateKeyEntry | head -1 | cut -d, -f1)
+          fi
+          echo "Signing with alias $KEY_ALIAS"
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          mkdir -p signed
+          cp release-build/BibleDaily-${VERSION}-unsigned.aab signed/BibleDaily-${VERSION}.aab
+          jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore /tmp/upload.keystore \
+            -storepass "$STORE_PASS" -keypass "$KEY_PASS" signed/BibleDaily-${VERSION}.aab "$KEY_ALIAS"
+          jarsigner -verify signed/BibleDaily-${VERSION}.aab | tail -1
+          $BT/apksigner sign --ks /tmp/upload.keystore --ks-pass env:STORE_PASS --key-pass env:KEY_PASS \
+            --ks-key-alias "$KEY_ALIAS" --out signed/BibleDaily-${VERSION}.apk release-build/BibleDaily-${VERSION}-unsigned.apk
+          $BT/apksigner verify --print-certs signed/BibleDaily-${VERSION}.apk | grep -E "SHA-256|DN"
+          keytool -list -v -keystore /tmp/upload.keystore -storepass "$STORE_PASS" -alias "$KEY_ALIAS" | grep -E "SHA1:|SHA256:"
+          (cd signed && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          rm -f /tmp/upload.keystore
+          echo "signed=true" >> $GITHUB_OUTPUT
+      - name: Publish signed store builds to the signed-release branch
+        if: steps.sign.outputs.signed == 'true' && github.ref == 'refs/heads/main'
+        run: |
+          set -e
+          cd signed
+          git init -q -b signed-release
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "Signed store builds ${VERSION} from ${GITHUB_SHA}" > README.md
+          git add -A && git commit -qm "Signed store builds ${VERSION} from ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" signed-release
       - name: Show APK details
         run: |
           ls -la app/build/outputs/apk/debug app/build/outputs/apk/androidTest/debug
