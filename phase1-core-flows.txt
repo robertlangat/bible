@@ -1,0 +1,8 @@
+
+com.robertlangat.bibledaily.CoreFlowsTest:......
+
+Time: 53.234
+
+OK (6 tests)
+
+

@@ -1,0 +1,8 @@
+
+com.robertlangat.bibledaily.RestartPersistenceTest:.
+
+Time: 5.411
+
+OK (1 test)
+
+
